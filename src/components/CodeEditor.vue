@@ -35,6 +35,8 @@ function onBeforeInput(ev: InputEvent) {
         const closing_bracket = bracket_map.get(ev.data)
 
         if (closing_bracket) {
+            // Skip the usual onInput event handler + setCaretOffset path
+            // and handle the caret placing here in onBeforeInput.
             ev.preventDefault()
 
             const opening_bracket_node = new Text(ev.data)
@@ -58,7 +60,37 @@ function onBeforeInput(ev: InputEvent) {
         const paste_text = measure_div.innerText
         caret_offset += paste_text.length - selection.toString().length
     } else if (ev.inputType === 'deleteContentBackward') {
-        caret_offset -= Math.max(1, selection.toString().length)
+        let selection_length = selection.toString().length
+        const spaces = (caret_info.before.match(/\s*$/g) || [''])[0]
+        const max_n_delete = caret_info.before.length % 4 || 4
+        const node = range.startContainer
+
+        if (selection_length > 0) {
+            caret_offset -= selection_length
+        } else if (node.nodeType != Node.TEXT_NODE) {
+            caret_offset -= Math.min(max_n_delete, Math.max(1, spaces.length))
+        } else if (!spaces) {
+            caret_offset -= 1
+        } else {
+            // Skip the usual onInput event handler + setCaretOffset path
+            // and handle the caret placing here in onBeforeInput.
+            ev.preventDefault()
+
+            const n_delete = Math.min(max_n_delete, spaces.length)
+            const offset = range.startOffset
+
+            const delete_range = document.createRange()
+            delete_range.setStart(node, offset - n_delete)
+            delete_range.setEnd(node, offset)
+            delete_range.deleteContents()
+
+            const new_caret_range = document.createRange()
+            new_caret_range.setStart(node, offset - n_delete)
+            new_caret_range.collapse(true)
+
+            selection.removeAllRanges()
+            selection.addRange(new_caret_range)
+        }
     } else if (ev.inputType === 'insertParagraph') {
         ev.preventDefault()
 
@@ -101,6 +133,7 @@ function onBeforeInput(ev: InputEvent) {
 }
 
 function onInput(ev: InputEvent) {
+    console.log('onInput')
     const el = ev.target as HTMLTextAreaElement
     const text = el.innerText
 
