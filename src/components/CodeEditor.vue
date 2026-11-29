@@ -1,8 +1,18 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from 'vue'
 
-const code = defineModel<string>()
+interface EditHistoryItem {
+    caret_start_pos: number
+    caret_move_offset: number
+    deleted_text: string
+    inserted_text: string
+}
+
+const code = defineModel<string>({ default: '' })
 const editor_ref = useTemplateRef('editor')
+
+let edit_history: EditHistoryItem[] = []
+let edit_history_pointer = 0
 let caret_offset = 0
 
 onMounted(() => {
@@ -26,12 +36,21 @@ const CLOSE_CURLY_REGEX = /^\s*(})/g
 function onBeforeInput(ev: InputEvent) {
     const selection = window.getSelection()!
     const range = selection.getRangeAt(0)
+    const selected_text = selection.toString()
 
     const caret_info = getCaretInfo(ev.target as HTMLDivElement, range)
     caret_offset = caret_info.offset
 
+    edit_history.splice(edit_history_pointer + 1, edit_history.length)
+    let history_item: EditHistoryItem = {
+        caret_start_pos: caret_info.offset,
+        caret_move_offset: 0,
+        deleted_text: '',
+        inserted_text: ''
+    }
+
     if (ev.inputType === 'insertText' && ev.data) {
-        caret_offset += 1 - selection.toString().length
+        caret_offset += 1 - selected_text.length
         const closing_bracket = bracket_map.get(ev.data)
 
         if (closing_bracket) {
@@ -41,11 +60,10 @@ function onBeforeInput(ev: InputEvent) {
 
             const opening_bracket_node = new Text(ev.data)
             const closing_bracket_node = new Text(closing_bracket)
-            const selected_text = range.cloneContents()
 
             range.deleteContents()
             range.insertNode(closing_bracket_node)
-            range.insertNode(selected_text)
+            range.insertNode(range.cloneContents())
             range.insertNode(opening_bracket_node)
 
             range.setStartAfter(opening_bracket_node)
@@ -54,22 +72,36 @@ function onBeforeInput(ev: InputEvent) {
             selection.removeAllRanges()
             selection.addRange(range)
         }
+
+        history_item.caret_move_offset = 1 - selected_text.length
+        history_item.deleted_text = selected_text
+        history_item.inserted_text = ev.data + (closing_bracket || '')
     } else if (ev.inputType === 'insertFromPaste') {
         const measure_div = document.createElement('div')
         measure_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
         const paste_text = measure_div.innerText
-        caret_offset += paste_text.length - selection.toString().length
+        caret_offset += paste_text.length - selected_text.length
+
+        history_item.caret_move_offset =
+            paste_text.length - selected_text.length
+        history_item.deleted_text = selected_text
+        history_item.inserted_text = paste_text
     } else if (ev.inputType === 'deleteContentBackward') {
-        let selection_length = selection.toString().length
         const spaces = (caret_info.before.match(/\s*$/g) || [''])[0]
         const max_n_delete = caret_info.before.length % 4 || 4
         const n_delete = Math.min(max_n_delete, spaces.length)
         const node = range.startContainer
 
-        if (selection_length > 0) {
-            caret_offset -= selection_length
+        if (selected_text.length > 0) {
+            caret_offset -= selected_text.length
+            history_item.deleted_text = selected_text
+            history_item.caret_move_offset = -selected_text.length
         } else if (n_delete === 0) {
             caret_offset -= 1
+            history_item.deleted_text = caret_info.before.charAt(
+                caret_info.before.length - 1
+            )
+            history_item.caret_move_offset = -1
         } else if (node.nodeType != Node.TEXT_NODE) {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
@@ -85,6 +117,9 @@ function onBeforeInput(ev: InputEvent) {
 
             selection.removeAllRanges()
             selection.addRange(new_range)
+
+            history_item.deleted_text = ' '.repeat(n_delete)
+            history_item.caret_move_offset = -n_delete
         } else {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
@@ -98,6 +133,9 @@ function onBeforeInput(ev: InputEvent) {
 
             selection.removeAllRanges()
             selection.addRange(new_range)
+
+            history_item.deleted_text = ' '.repeat(n_delete)
+            history_item.caret_move_offset = -n_delete
         }
     } else if (ev.inputType === 'insertParagraph') {
         ev.preventDefault()
@@ -118,9 +156,8 @@ function onBeforeInput(ev: InputEvent) {
         let close_block =
             (open_paren && close_paren) || (open_curly && close_curly)
 
-        let new_line_indentation = new Text(
+        let new_line_indentation =
             current_indentation + (open_block ? '\u{A0}\u{A0}\u{A0}\u{A0}' : '')
-        )
 
         range.deleteContents()
 
@@ -129,15 +166,28 @@ function onBeforeInput(ev: InputEvent) {
             range.insertNode(document.createElement('br'))
         }
 
-        range.insertNode(new_line_indentation)
+        const new_line_node = new Text(new_line_indentation)
+        range.insertNode(new_line_node)
         range.insertNode(document.createElement('br'))
 
-        range.setStartAfter(new_line_indentation)
-        range.setEndAfter(new_line_indentation)
+        range.setStartAfter(new_line_node)
+        range.setEndAfter(new_line_node)
 
         selection.removeAllRanges()
         selection.addRange(range)
+
+        history_item.caret_move_offset =
+            1 + new_line_indentation.length - selected_text.length
+        history_item.deleted_text = selected_text
+        history_item.inserted_text = `\n${new_line_indentation}`
+
+        if (close_block) {
+            history_item.inserted_text += `\n${current_indentation}`
+        }
     }
+
+    edit_history.push(history_item)
+    edit_history_pointer++
 }
 
 function onInput(ev: InputEvent) {
@@ -147,6 +197,22 @@ function onInput(ev: InputEvent) {
     el.innerHTML = syntaxHighlight(text)
     setCaretOffset(el, caret_offset)
     code.value = text.replace(/\u{A0}/gu, '\u{20}')
+}
+
+function onKeyDown(ev: KeyboardEvent) {
+    const platform_name = navigator.platform.toLowerCase()
+    const apple_matches = platform_name.match(/(mac)|(ipad)|(iphone)/g)
+    const is_apple = (apple_matches || []).length > 0
+
+    const key = ev.key.toLowerCase()
+
+    const is_undo =
+        (is_apple && ev.metaKey && !ev.shiftKey && key === 'z') ||
+        (!is_apple && ev.ctrlKey && key === 'z')
+
+    const is_redo =
+        (is_apple && ev.metaKey && ev.shiftKey && key === 'z') ||
+        (!is_apple && ev.ctrlKey && key === 'y')
 }
 
 const KEYWORDS = [
@@ -223,6 +289,7 @@ function getCaretInfo(el: HTMLDivElement, range: Range) {
     let line_offset = 0
     let caret_found = false
     let text_line = ''
+    let line_index = 0
 
     function walk(node: Node, is_root = false) {
         if (!is_root) {
@@ -243,6 +310,7 @@ function getCaretInfo(el: HTMLDivElement, range: Range) {
                     offset += 1
                     line_offset = 0
                     text_line = ''
+                    line_index++
                 }
                 if (node === range.endContainer || caret_found) {
                     return true
@@ -263,9 +331,10 @@ function getCaretInfo(el: HTMLDivElement, range: Range) {
                 const child = node.childNodes[i]
                 if (child.nodeName === 'BR') {
                     if (i < range.endOffset) {
-                        text_line = ''
-                        line_offset = 0
                         offset += 1
+                        line_offset = 0
+                        text_line = ''
+                        line_index++
                     } else {
                         return true
                     }
@@ -294,7 +363,8 @@ function getCaretInfo(el: HTMLDivElement, range: Range) {
     return {
         offset,
         before: text_line.slice(0, line_offset),
-        after: text_line.slice(line_offset)
+        after: text_line.slice(line_offset),
+        line_index
     }
 }
 
@@ -350,6 +420,7 @@ function setCaretOffset(el: HTMLElement, offset: number) {
         contenteditable="true"
         @input="onInput"
         @beforeinput="onBeforeInput"
+        @keydown="onKeyDown"
     />
 </template>
 
