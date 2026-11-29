@@ -18,10 +18,10 @@ const bracket_map = new Map([
 ])
 
 const INDENT_REGEX = /^\s+/g
-const OPEN_PAREN_REGEX = /(\()[^){]*$/g
-const OPEN_CURLY_REGEX = /({)[^}(]*$/g
-const CLOSE_PAREN_REGEX = /^[^}(]*(\))/g
-const CLOSE_CURLY_REGEX = /^[^){]*(})/g
+const OPEN_PAREN_REGEX = /(\()\s*$/g
+const OPEN_CURLY_REGEX = /({)\s*$/g
+const CLOSE_PAREN_REGEX = /^\s*(\))/g
+const CLOSE_CURLY_REGEX = /^\s*(})/g
 
 function onBeforeInput(ev: InputEvent) {
     const selection = window.getSelection()!
@@ -68,7 +68,7 @@ function onBeforeInput(ev: InputEvent) {
 
         if (selection_length > 0) {
             caret_offset -= selection_length
-        } else if (!spaces) {
+        } else if (n_delete === 0) {
             caret_offset -= 1
         } else if (node.nodeType != Node.TEXT_NODE) {
             // Skip the usual onInput event handler + setCaretOffset path
