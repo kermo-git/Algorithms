@@ -63,6 +63,7 @@ function onBeforeInput(ev: InputEvent) {
         let selection_length = selection.toString().length
         const spaces = (caret_info.before.match(/\s*$/g) || [''])[0]
         const max_n_delete = caret_info.before.length % 4 || 4
+        const n_delete = Math.min(max_n_delete, spaces.length)
         const node = range.startContainer
 
         if (selection_length > 0) {
@@ -73,37 +74,30 @@ function onBeforeInput(ev: InputEvent) {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
             ev.preventDefault()
-            console.log('node.nodeType != Node.TEXT_NODE')
 
             const before_node = node.childNodes[range.startOffset - 1]
             const before_length = before_node.textContent?.length || 0
 
-            const delete_range = document.createRange()
-            delete_range.setStart(before_node, before_length - max_n_delete)
-            delete_range.setEnd(before_node, before_length)
-            delete_range.deleteContents()
+            const new_range = document.createRange()
+            new_range.setStart(before_node, before_length - n_delete)
+            new_range.setEnd(before_node, before_length)
+            new_range.deleteContents()
 
             selection.removeAllRanges()
-            selection.addRange(delete_range)
+            selection.addRange(new_range)
         } else {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
             ev.preventDefault()
-
-            const n_delete = Math.min(max_n_delete, spaces.length)
             const offset = range.startOffset
 
-            const delete_range = document.createRange()
-            delete_range.setStart(node, offset - n_delete)
-            delete_range.setEnd(node, offset)
-            delete_range.deleteContents()
-
-            const new_caret_range = document.createRange()
-            new_caret_range.setStart(node, offset - n_delete)
-            new_caret_range.collapse(true)
+            const new_range = document.createRange()
+            new_range.setStart(node, offset - n_delete)
+            new_range.setEnd(node, offset)
+            new_range.deleteContents()
 
             selection.removeAllRanges()
-            selection.addRange(new_caret_range)
+            selection.addRange(new_range)
         }
     } else if (ev.inputType === 'insertParagraph') {
         ev.preventDefault()
