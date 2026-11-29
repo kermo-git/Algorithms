@@ -49,9 +49,11 @@ function terrainColorShader(
         ground_cover = top_color;
     } else if elevation > bottom_color_end {
         ground_cover = mix(
-            bottom_color, top_color,
-            (elevation - bottom_color_end)/(
-             top_color_start - bottom_color_end)
+            bottom_color, top_color, (
+                elevation - bottom_color_end
+            )/(
+                top_color_start - bottom_color_end
+            )
         );
     }
 
@@ -186,7 +188,7 @@ export const examples: Example[] = [
         0.4, 0, plains
     );
     var canyon_border = perlin_2d_fbm(
-       pos*0.1, 1, FBMParams(1, 0.5, 2)
+        pos*0.1, 1, FBMParams(1, 0.5, 2)
     );
     canyon_border = smoothstep(
         0, 0.9, canyon_border

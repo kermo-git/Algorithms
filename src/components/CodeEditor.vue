@@ -67,10 +67,24 @@ function onBeforeInput(ev: InputEvent) {
 
         if (selection_length > 0) {
             caret_offset -= selection_length
-        } else if (node.nodeType != Node.TEXT_NODE) {
-            caret_offset -= Math.min(max_n_delete, Math.max(1, spaces.length))
         } else if (!spaces) {
             caret_offset -= 1
+        } else if (node.nodeType != Node.TEXT_NODE) {
+            // Skip the usual onInput event handler + setCaretOffset path
+            // and handle the caret placing here in onBeforeInput.
+            ev.preventDefault()
+            console.log('node.nodeType != Node.TEXT_NODE')
+
+            const before_node = node.childNodes[range.startOffset - 1]
+            const before_length = before_node.textContent?.length || 0
+
+            const delete_range = document.createRange()
+            delete_range.setStart(before_node, before_length - max_n_delete)
+            delete_range.setEnd(before_node, before_length)
+            delete_range.deleteContents()
+
+            selection.removeAllRanges()
+            selection.addRange(delete_range)
         } else {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
@@ -133,7 +147,6 @@ function onBeforeInput(ev: InputEvent) {
 }
 
 function onInput(ev: InputEvent) {
-    console.log('onInput')
     const el = ev.target as HTMLTextAreaElement
     const text = el.innerText
 
