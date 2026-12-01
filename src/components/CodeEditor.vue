@@ -12,8 +12,115 @@ const code = defineModel<string>({ default: '' })
 const editor_ref = useTemplateRef('editor')
 
 let edit_history: EditHistoryItem[] = []
-let edit_history_pointer = 0
+let edit_history_pointer = -1
 let caret_offset = 0
+
+function canMerge(
+    last_item: EditHistoryItem,
+    new_item: EditHistoryItem
+): boolean {
+    const same_place =
+        last_item.caret_start_pos + last_item.caret_move_offset ===
+        new_item.caret_start_pos
+    const add_delete = !!new_item.inserted_text && !!new_item.deleted_text
+    const continue_insert =
+        !!last_item.inserted_text && !!new_item.inserted_text
+    const continue_delete = !!last_item.deleted_text && !!new_item.deleted_text
+
+    const inserted_length =
+        last_item.inserted_text.length + new_item.inserted_text.length
+    const deleted_length =
+        last_item.deleted_text.length + new_item.deleted_text.length
+    const too_long = inserted_length > 5 || deleted_length > 5
+
+    return (
+        same_place &&
+        !add_delete &&
+        (continue_insert || continue_delete) &&
+        !too_long
+    )
+}
+
+function addEditHistory(new_item: EditHistoryItem) {
+    edit_history.splice(edit_history_pointer + 1, edit_history.length)
+    const last_item = edit_history[edit_history_pointer]
+
+    if (canMerge(last_item, new_item)) {
+        const last_text = last_item.inserted_text
+        const offset = last_item.caret_move_offset
+
+        last_item.inserted_text =
+            last_text.slice(0, offset) +
+            new_item.inserted_text +
+            last_text.slice(offset)
+
+        last_item.caret_move_offset += new_item.caret_move_offset
+        last_item.deleted_text += new_item.deleted_text
+        edit_history[edit_history_pointer] = last_item
+    } else {
+        edit_history.push(new_item)
+        edit_history_pointer++
+    }
+}
+
+function onKeyDown(ev: KeyboardEvent) {
+    const platform_name = navigator.platform.toLowerCase()
+    const apple_matches = platform_name.match(/(mac)|(ipad)|(iphone)/g)
+    const is_apple = (apple_matches || []).length > 0
+
+    const key = ev.key.toLowerCase()
+
+    const is_undo =
+        (is_apple && ev.metaKey && !ev.shiftKey && key === 'z') ||
+        (!is_apple && ev.ctrlKey && key === 'z')
+
+    const is_redo =
+        (is_apple && ev.metaKey && ev.shiftKey && key === 'z') ||
+        (!is_apple && ev.ctrlKey && key === 'y')
+
+    if (is_undo && edit_history_pointer > -1) {
+        ev.preventDefault()
+
+        const action = edit_history[edit_history_pointer]
+
+        const el = ev.target as HTMLTextAreaElement
+        let text = el.innerText
+
+        const after_caret_offset =
+            action.caret_start_pos + action.caret_move_offset
+
+        text =
+            text.slice(0, after_caret_offset) +
+            action.deleted_text +
+            text.slice(after_caret_offset + action.inserted_text.length)
+
+        el.innerHTML = syntaxHighlight(text)
+        setCaretOffset(el, action.caret_start_pos)
+        code.value = text.replace(/\u{A0}/gu, '\u{20}')
+
+        edit_history_pointer--
+    } else if (is_redo && edit_history_pointer < edit_history.length - 1) {
+        ev.preventDefault()
+
+        edit_history_pointer++
+        const action = edit_history[edit_history_pointer]
+
+        const el = ev.target as HTMLTextAreaElement
+        let text = el.innerText
+
+        const new_caret_offset =
+            action.caret_start_pos + action.caret_move_offset
+
+        text =
+            text.slice(0, action.caret_start_pos - action.deleted_text.length) +
+            action.inserted_text +
+            text.slice(action.caret_start_pos)
+
+        el.innerHTML = syntaxHighlight(text)
+        setCaretOffset(el, new_caret_offset)
+        code.value = text.replace(/\u{A0}/gu, '\u{20}')
+    }
+}
 
 onMounted(() => {
     if (editor_ref.value) {
@@ -61,9 +168,10 @@ function onBeforeInput(ev: InputEvent) {
             const opening_bracket_node = new Text(ev.data)
             const closing_bracket_node = new Text(closing_bracket)
 
+            const selected_content = range.cloneContents()
             range.deleteContents()
             range.insertNode(closing_bracket_node)
-            range.insertNode(range.cloneContents())
+            range.insertNode(selected_content)
             range.insertNode(opening_bracket_node)
 
             range.setStartAfter(opening_bracket_node)
@@ -71,11 +179,16 @@ function onBeforeInput(ev: InputEvent) {
 
             selection.removeAllRanges()
             selection.addRange(range)
-        }
 
-        history_item.caret_move_offset = 1 - selected_text.length
-        history_item.deleted_text = selected_text
-        history_item.inserted_text = ev.data + (closing_bracket || '')
+            history_item.caret_move_offset = ev.data.length
+            history_item.deleted_text = selected_text
+            history_item.inserted_text =
+                ev.data + selected_text + closing_bracket
+        } else {
+            history_item.caret_move_offset = 1 - selected_text.length
+            history_item.deleted_text = selected_text
+            history_item.inserted_text = ev.data
+        }
     } else if (ev.inputType === 'insertFromPaste') {
         const measure_div = document.createElement('div')
         measure_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
@@ -98,9 +211,13 @@ function onBeforeInput(ev: InputEvent) {
             history_item.caret_move_offset = -selected_text.length
         } else if (n_delete === 0) {
             caret_offset -= 1
-            history_item.deleted_text = caret_info.before.charAt(
-                caret_info.before.length - 1
-            )
+            if (caret_info.before.length > 0) {
+                history_item.deleted_text = caret_info.before.charAt(
+                    caret_info.before.length - 1
+                )
+            } else {
+                history_item.deleted_text = '\n'
+            }
             history_item.caret_move_offset = -1
         } else if (node.nodeType != Node.TEXT_NODE) {
             // Skip the usual onInput event handler + setCaretOffset path
@@ -186,8 +303,8 @@ function onBeforeInput(ev: InputEvent) {
         }
     }
 
-    edit_history.push(history_item)
-    edit_history_pointer++
+    console.log(history_item)
+    addEditHistory(history_item)
 }
 
 function onInput(ev: InputEvent) {
@@ -197,22 +314,6 @@ function onInput(ev: InputEvent) {
     el.innerHTML = syntaxHighlight(text)
     setCaretOffset(el, caret_offset)
     code.value = text.replace(/\u{A0}/gu, '\u{20}')
-}
-
-function onKeyDown(ev: KeyboardEvent) {
-    const platform_name = navigator.platform.toLowerCase()
-    const apple_matches = platform_name.match(/(mac)|(ipad)|(iphone)/g)
-    const is_apple = (apple_matches || []).length > 0
-
-    const key = ev.key.toLowerCase()
-
-    const is_undo =
-        (is_apple && ev.metaKey && !ev.shiftKey && key === 'z') ||
-        (!is_apple && ev.ctrlKey && key === 'z')
-
-    const is_redo =
-        (is_apple && ev.metaKey && ev.shiftKey && key === 'z') ||
-        (!is_apple && ev.ctrlKey && key === 'y')
 }
 
 const KEYWORDS = [
