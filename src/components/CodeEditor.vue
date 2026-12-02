@@ -67,7 +67,7 @@ function addEditHistory(new_item: EditHistoryItem) {
     }
 }
 
-function undo(ev: InputEvent) {
+function undo(ev: KeyboardEvent) {
     ev.preventDefault()
     const action = edit_history[edit_history_pointer]
 
@@ -90,9 +90,8 @@ function undo(ev: InputEvent) {
     edit_history_pointer--
 }
 
-function redo(ev: InputEvent) {
+function redo(ev: KeyboardEvent) {
     ev.preventDefault()
-
     edit_history_pointer++
     const action = edit_history[edit_history_pointer]
 
@@ -109,6 +108,28 @@ function redo(ev: InputEvent) {
     el.innerHTML = syntaxHighlight(text)
     setCaretOffset(el, new_caret_offset)
     code.value = text.replace(/\u{A0}/gu, '\u{20}')
+}
+
+function onKeyDown(ev: KeyboardEvent) {
+    const platform_name = navigator.platform.toLowerCase()
+    const apple_matches = platform_name.match(/(mac)|(ipad)|(iphone)/g)
+    const is_apple = (apple_matches || []).length > 0
+
+    const key = ev.key.toLowerCase()
+
+    const is_undo =
+        (is_apple && ev.metaKey && !ev.shiftKey && key === 'z') ||
+        (!is_apple && ev.ctrlKey && key === 'z')
+
+    const is_redo =
+        (is_apple && ev.metaKey && ev.shiftKey && key === 'z') ||
+        (!is_apple && ev.ctrlKey && key === 'y')
+
+    if (is_undo && edit_history_pointer > -1) {
+        undo(ev)
+    } else if (is_redo && edit_history_pointer < edit_history.length - 1) {
+        redo(ev)
+    }
 }
 
 onMounted(() => {
@@ -130,14 +151,7 @@ const CLOSE_PAREN_REGEX = /^\s*(\))/g
 const CLOSE_CURLY_REGEX = /^\s*(})/g
 
 function onBeforeInput(ev: InputEvent) {
-    if (ev.inputType === 'historyUndo' && edit_history_pointer > -1) {
-        undo(ev)
-        return
-    } else if (
-        ev.inputType === 'historyRedo' &&
-        edit_history_pointer < edit_history.length - 1
-    ) {
-        redo(ev)
+    if (['historyUndo', 'historyRedo'].includes(ev.inputType)) {
         return
     }
 
@@ -188,7 +202,6 @@ function onBeforeInput(ev: InputEvent) {
             history_item.deleted_text = selected_text
             history_item.inserted_text = ev.data
         }
-        addEditHistory(history_item)
     } else if (ev.inputType === 'insertFromPaste') {
         const measure_div = document.createElement('div')
         measure_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
@@ -199,7 +212,6 @@ function onBeforeInput(ev: InputEvent) {
             paste_text.length - selected_text.length
         history_item.deleted_text = selected_text
         history_item.inserted_text = paste_text
-        addEditHistory(history_item)
     } else if (ev.inputType === 'deleteContentBackward') {
         const spaces = (caret_info.before.match(/\s*$/g) || [''])[0]
         const max_n_delete = caret_info.before.length % 4 || 4
@@ -236,7 +248,7 @@ function onBeforeInput(ev: InputEvent) {
             selection.removeAllRanges()
             selection.addRange(new_range)
 
-            history_item.deleted_text = ' '.repeat(n_delete)
+            history_item.deleted_text = '\u{A0}'.repeat(n_delete)
             history_item.caret_move_offset = -n_delete
         } else {
             // Skip the usual onInput event handler + setCaretOffset path
@@ -252,10 +264,9 @@ function onBeforeInput(ev: InputEvent) {
             selection.removeAllRanges()
             selection.addRange(new_range)
 
-            history_item.deleted_text = ' '.repeat(n_delete)
+            history_item.deleted_text = '\u{A0}'.repeat(n_delete)
             history_item.caret_move_offset = -n_delete
         }
-        addEditHistory(history_item)
     } else if (ev.inputType === 'insertParagraph') {
         ev.preventDefault()
 
@@ -303,8 +314,8 @@ function onBeforeInput(ev: InputEvent) {
         if (close_block) {
             history_item.inserted_text += `\n${current_indentation}`
         }
-        addEditHistory(history_item)
     }
+    addEditHistory(history_item)
 }
 
 function onInput(ev: InputEvent) {
@@ -519,8 +530,9 @@ function setCaretOffset(el: HTMLElement, offset: number) {
         ref="editor"
         class="code-editor"
         contenteditable="true"
-        @input="onInput"
+        @keydown="onKeyDown"
         @beforeinput="onBeforeInput"
+        @input="onInput"
     />
 </template>
 
