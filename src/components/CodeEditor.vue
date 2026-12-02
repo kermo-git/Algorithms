@@ -43,9 +43,13 @@ function canMerge(
 
 function addEditHistory(new_item: EditHistoryItem) {
     edit_history.splice(edit_history_pointer + 1, edit_history.length)
-    const last_item = edit_history[edit_history_pointer]
 
-    if (canMerge(last_item, new_item)) {
+    let last_item
+    if (edit_history_pointer > -1) {
+        last_item = edit_history[edit_history_pointer]
+    }
+
+    if (last_item && canMerge(last_item, new_item)) {
         const last_text = last_item.inserted_text
         const offset = last_item.caret_move_offset
 
@@ -55,7 +59,7 @@ function addEditHistory(new_item: EditHistoryItem) {
             last_text.slice(offset)
 
         last_item.caret_move_offset += new_item.caret_move_offset
-        last_item.deleted_text += new_item.deleted_text
+        last_item.deleted_text = new_item.deleted_text + last_item.deleted_text
         edit_history[edit_history_pointer] = last_item
     } else {
         edit_history.push(new_item)
@@ -63,63 +67,48 @@ function addEditHistory(new_item: EditHistoryItem) {
     }
 }
 
-function onKeyDown(ev: KeyboardEvent) {
-    const platform_name = navigator.platform.toLowerCase()
-    const apple_matches = platform_name.match(/(mac)|(ipad)|(iphone)/g)
-    const is_apple = (apple_matches || []).length > 0
+function undo(ev: InputEvent) {
+    ev.preventDefault()
+    const action = edit_history[edit_history_pointer]
 
-    const key = ev.key.toLowerCase()
+    const el = ev.target as HTMLTextAreaElement
+    let text = el.innerText
 
-    const is_undo =
-        (is_apple && ev.metaKey && !ev.shiftKey && key === 'z') ||
-        (!is_apple && ev.ctrlKey && key === 'z')
+    text =
+        text.slice(0, action.caret_start_pos - action.deleted_text.length) +
+        action.deleted_text +
+        text.slice(
+            action.caret_start_pos -
+                action.deleted_text.length +
+                action.inserted_text.length
+        )
 
-    const is_redo =
-        (is_apple && ev.metaKey && ev.shiftKey && key === 'z') ||
-        (!is_apple && ev.ctrlKey && key === 'y')
+    el.innerHTML = syntaxHighlight(text)
+    setCaretOffset(el, action.caret_start_pos)
+    code.value = text.replace(/\u{A0}/gu, '\u{20}')
 
-    if (is_undo && edit_history_pointer > -1) {
-        ev.preventDefault()
+    edit_history_pointer--
+}
 
-        const action = edit_history[edit_history_pointer]
+function redo(ev: InputEvent) {
+    ev.preventDefault()
 
-        const el = ev.target as HTMLTextAreaElement
-        let text = el.innerText
+    edit_history_pointer++
+    const action = edit_history[edit_history_pointer]
 
-        const after_caret_offset =
-            action.caret_start_pos + action.caret_move_offset
+    const el = ev.target as HTMLTextAreaElement
+    let text = el.innerText
 
-        text =
-            text.slice(0, after_caret_offset) +
-            action.deleted_text +
-            text.slice(after_caret_offset + action.inserted_text.length)
+    const new_caret_offset = action.caret_start_pos + action.caret_move_offset
 
-        el.innerHTML = syntaxHighlight(text)
-        setCaretOffset(el, action.caret_start_pos)
-        code.value = text.replace(/\u{A0}/gu, '\u{20}')
+    text =
+        text.slice(0, action.caret_start_pos - action.deleted_text.length) +
+        action.inserted_text +
+        text.slice(action.caret_start_pos)
 
-        edit_history_pointer--
-    } else if (is_redo && edit_history_pointer < edit_history.length - 1) {
-        ev.preventDefault()
-
-        edit_history_pointer++
-        const action = edit_history[edit_history_pointer]
-
-        const el = ev.target as HTMLTextAreaElement
-        let text = el.innerText
-
-        const new_caret_offset =
-            action.caret_start_pos + action.caret_move_offset
-
-        text =
-            text.slice(0, action.caret_start_pos - action.deleted_text.length) +
-            action.inserted_text +
-            text.slice(action.caret_start_pos)
-
-        el.innerHTML = syntaxHighlight(text)
-        setCaretOffset(el, new_caret_offset)
-        code.value = text.replace(/\u{A0}/gu, '\u{20}')
-    }
+    el.innerHTML = syntaxHighlight(text)
+    setCaretOffset(el, new_caret_offset)
+    code.value = text.replace(/\u{A0}/gu, '\u{20}')
 }
 
 onMounted(() => {
@@ -141,6 +130,17 @@ const CLOSE_PAREN_REGEX = /^\s*(\))/g
 const CLOSE_CURLY_REGEX = /^\s*(})/g
 
 function onBeforeInput(ev: InputEvent) {
+    if (ev.inputType === 'historyUndo' && edit_history_pointer > -1) {
+        undo(ev)
+        return
+    } else if (
+        ev.inputType === 'historyRedo' &&
+        edit_history_pointer < edit_history.length - 1
+    ) {
+        redo(ev)
+        return
+    }
+
     const selection = window.getSelection()!
     const range = selection.getRangeAt(0)
     const selected_text = selection.toString()
@@ -148,7 +148,6 @@ function onBeforeInput(ev: InputEvent) {
     const caret_info = getCaretInfo(ev.target as HTMLDivElement, range)
     caret_offset = caret_info.offset
 
-    edit_history.splice(edit_history_pointer + 1, edit_history.length)
     let history_item: EditHistoryItem = {
         caret_start_pos: caret_info.offset,
         caret_move_offset: 0,
@@ -189,6 +188,7 @@ function onBeforeInput(ev: InputEvent) {
             history_item.deleted_text = selected_text
             history_item.inserted_text = ev.data
         }
+        addEditHistory(history_item)
     } else if (ev.inputType === 'insertFromPaste') {
         const measure_div = document.createElement('div')
         measure_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
@@ -199,6 +199,7 @@ function onBeforeInput(ev: InputEvent) {
             paste_text.length - selected_text.length
         history_item.deleted_text = selected_text
         history_item.inserted_text = paste_text
+        addEditHistory(history_item)
     } else if (ev.inputType === 'deleteContentBackward') {
         const spaces = (caret_info.before.match(/\s*$/g) || [''])[0]
         const max_n_delete = caret_info.before.length % 4 || 4
@@ -254,6 +255,7 @@ function onBeforeInput(ev: InputEvent) {
             history_item.deleted_text = ' '.repeat(n_delete)
             history_item.caret_move_offset = -n_delete
         }
+        addEditHistory(history_item)
     } else if (ev.inputType === 'insertParagraph') {
         ev.preventDefault()
 
@@ -301,10 +303,8 @@ function onBeforeInput(ev: InputEvent) {
         if (close_block) {
             history_item.inserted_text += `\n${current_indentation}`
         }
+        addEditHistory(history_item)
     }
-
-    console.log(history_item)
-    addEditHistory(history_item)
 }
 
 function onInput(ev: InputEvent) {
@@ -521,7 +521,6 @@ function setCaretOffset(el: HTMLElement, offset: number) {
         contenteditable="true"
         @input="onInput"
         @beforeinput="onBeforeInput"
-        @keydown="onKeyDown"
     />
 </template>
 
