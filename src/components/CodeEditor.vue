@@ -203,8 +203,6 @@ function onBeforeInput(ev: InputEvent) {
             action.caret_move_offset = ev.data.length
             action.deleted_text = selected_text
             action.inserted_text = ev.data + selected_text + closing_bracket
-
-            applySyntaxHighLighting(ev, caret_info.offset + ev.data.length)
         } else {
             action.caret_move_offset = 1 - selected_text.length
             action.deleted_text = selected_text
