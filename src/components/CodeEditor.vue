@@ -67,6 +67,14 @@ function addEditHistory(new_item: EditHistoryItem) {
     }
 }
 
+function applySyntaxHighLighting(ev: Event, caret_pos: number) {
+    const el = ev.target as HTMLTextAreaElement
+    let text = el.innerText
+    el.innerHTML = syntaxHighlight(text)
+    setCaretOffset(el, caret_pos)
+    code.value = text.replace(/\u{A0}/gu, '\u{20}')
+}
+
 function undo(ev: KeyboardEvent) {
     ev.preventDefault()
     const action = edit_history[edit_history_pointer]
@@ -134,8 +142,7 @@ function onKeyDown(ev: KeyboardEvent) {
 
 onMounted(() => {
     if (editor_ref.value) {
-        const editor_code = code.value?.replace(/\u{20}/gu, '\u{A0}') || ''
-        editor_ref.value.innerHTML = syntaxHighlight(editor_code)
+        editor_ref.value.innerHTML = syntaxHighlight(code.value)
     }
 })
 
@@ -162,7 +169,7 @@ function onBeforeInput(ev: InputEvent) {
     const caret_info = getCaretInfo(ev.target as HTMLDivElement, range)
     caret_offset = caret_info.offset
 
-    let history_item: EditHistoryItem = {
+    let action: EditHistoryItem = {
         caret_start_pos: caret_info.offset,
         caret_move_offset: 0,
         deleted_text: '',
@@ -193,25 +200,56 @@ function onBeforeInput(ev: InputEvent) {
             selection.removeAllRanges()
             selection.addRange(range)
 
-            history_item.caret_move_offset = ev.data.length
-            history_item.deleted_text = selected_text
-            history_item.inserted_text =
-                ev.data + selected_text + closing_bracket
+            action.caret_move_offset = ev.data.length
+            action.deleted_text = selected_text
+            action.inserted_text = ev.data + selected_text + closing_bracket
+
+            applySyntaxHighLighting(ev, caret_info.offset + ev.data.length)
         } else {
-            history_item.caret_move_offset = 1 - selected_text.length
-            history_item.deleted_text = selected_text
-            history_item.inserted_text = ev.data
+            action.caret_move_offset = 1 - selected_text.length
+            action.deleted_text = selected_text
+            action.inserted_text = ev.data
         }
     } else if (ev.inputType === 'insertFromPaste') {
-        const measure_div = document.createElement('div')
+        ev.preventDefault()
+
+        const measure_div = document.createElement('p')
         measure_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
         const paste_text = measure_div.innerText
-        caret_offset += paste_text.length - selected_text.length
+        console.log(paste_text)
 
-        history_item.caret_move_offset =
-            paste_text.length - selected_text.length
-        history_item.deleted_text = selected_text
-        history_item.inserted_text = paste_text
+        range.deleteContents()
+        const new_range = document.createRange()
+
+        const lines = paste_text.replace(/\u{20}/gu, '\u{A0}').split('\n')
+
+        for (let i = lines.length - 1; i > -1; i--) {
+            const line = lines[i]
+
+            const node = new Text(line)
+            range.insertNode(node)
+
+            if (i === lines.length - 1) {
+                new_range.setStartAfter(node)
+                new_range.collapse()
+            }
+
+            if (i > 0) {
+                range.insertNode(document.createElement('br'))
+            }
+        }
+
+        selection.removeAllRanges()
+        selection.addRange(new_range)
+
+        action.caret_move_offset = paste_text.length - selected_text.length
+        action.deleted_text = selected_text
+        action.inserted_text = paste_text
+
+        applySyntaxHighLighting(
+            ev,
+            caret_info.offset + action.caret_move_offset
+        )
     } else if (ev.inputType === 'deleteContentBackward') {
         const spaces = (caret_info.before.match(/\s*$/g) || [''])[0]
         const max_n_delete = caret_info.before.length % 4 || 4
@@ -220,18 +258,18 @@ function onBeforeInput(ev: InputEvent) {
 
         if (selected_text.length > 0) {
             caret_offset -= selected_text.length
-            history_item.deleted_text = selected_text
-            history_item.caret_move_offset = -selected_text.length
+            action.deleted_text = selected_text
+            action.caret_move_offset = -selected_text.length
         } else if (n_delete === 0) {
             caret_offset -= 1
             if (caret_info.before.length > 0) {
-                history_item.deleted_text = caret_info.before.charAt(
+                action.deleted_text = caret_info.before.charAt(
                     caret_info.before.length - 1
                 )
             } else {
-                history_item.deleted_text = '\n'
+                action.deleted_text = '\n'
             }
-            history_item.caret_move_offset = -1
+            action.caret_move_offset = -1
         } else if (node.nodeType != Node.TEXT_NODE) {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
@@ -248,8 +286,9 @@ function onBeforeInput(ev: InputEvent) {
             selection.removeAllRanges()
             selection.addRange(new_range)
 
-            history_item.deleted_text = '\u{A0}'.repeat(n_delete)
-            history_item.caret_move_offset = -n_delete
+            action.deleted_text = '\u{A0}'.repeat(n_delete)
+            action.caret_move_offset = -n_delete
+            applySyntaxHighLighting(ev, caret_info.offset - n_delete)
         } else {
             // Skip the usual onInput event handler + setCaretOffset path
             // and handle the caret placing here in onBeforeInput.
@@ -264,8 +303,9 @@ function onBeforeInput(ev: InputEvent) {
             selection.removeAllRanges()
             selection.addRange(new_range)
 
-            history_item.deleted_text = '\u{A0}'.repeat(n_delete)
-            history_item.caret_move_offset = -n_delete
+            action.deleted_text = '\u{A0}'.repeat(n_delete)
+            action.caret_move_offset = -n_delete
+            applySyntaxHighLighting(ev, caret_info.offset - n_delete)
         }
     } else if (ev.inputType === 'insertParagraph') {
         ev.preventDefault()
@@ -306,25 +346,24 @@ function onBeforeInput(ev: InputEvent) {
         selection.removeAllRanges()
         selection.addRange(range)
 
-        history_item.caret_move_offset =
+        action.caret_move_offset =
             1 + new_line_indentation.length - selected_text.length
-        history_item.deleted_text = selected_text
-        history_item.inserted_text = `\n${new_line_indentation}`
+        action.deleted_text = selected_text
+        action.inserted_text = `\n${new_line_indentation}`
 
         if (close_block) {
-            history_item.inserted_text += `\n${current_indentation}`
+            action.inserted_text += `\n${current_indentation}`
         }
+        applySyntaxHighLighting(
+            ev,
+            caret_info.offset + action.caret_move_offset
+        )
     }
-    addEditHistory(history_item)
+    addEditHistory(action)
 }
 
 function onInput(ev: InputEvent) {
-    const el = ev.target as HTMLTextAreaElement
-    const text = el.innerText
-
-    el.innerHTML = syntaxHighlight(text)
-    setCaretOffset(el, caret_offset)
-    code.value = text.replace(/\u{A0}/gu, '\u{20}')
+    applySyntaxHighLighting(ev, caret_offset)
 }
 
 const KEYWORDS = [
@@ -386,6 +425,7 @@ function syntaxHighlight(text: string) {
         .replace(/</g, '&lt;')
         .replace(/>/, '&gt;')
         .replace(/\n/g, '<br>')
+        .replace(/\u{20}/gu, '\u{A0}')
         .replace(LINE_COMMENT_REGEX, '<span class="code-comment">$1</span>')
         .replace(
             MULTILINE_COMMENT_REGEX,
