@@ -29,7 +29,7 @@ const light_deg_x = ref(20)
 const light_deg_y = ref(0)
 const ambient_intensity = ref(0.3)
 
-const render_3D = ref(false)
+const render_3D = ref(true)
 let terrain_rad_x = -40 * DEG_TO_RAD
 let terrain_rad_y = 70 * DEG_TO_RAD
 

@@ -7,175 +7,141 @@ export interface Example {
     color_shader: string
 }
 
-function terrainColorShader(
-    bottom_color: string,
-    bottom_color_end: number,
-    top_color: string,
-    top_color_start: number
-) {
-    function hexColorToWGSL(hex: string) {
-        const { red, green, blue } = parseHexColor(hex)
+function hexColorToWGSL(hex: string) {
+    const { red, green, blue } = parseHexColor(hex)
 
-        const red_norm = (red / 255).toFixed(2)
-        const green_norm = (green / 255).toFixed(2)
-        const blue_norm = (blue / 255).toFixed(2)
+    const red_norm = (red / 255).toFixed(2)
+    const green_norm = (green / 255).toFixed(2)
+    const blue_norm = (blue / 255).toFixed(2)
 
-        return `vec3f(${red_norm}, ${green_norm}, ${blue_norm})`
-    }
+    return `vec3f(${red_norm}, ${green_norm}, ${blue_norm})`
+}
 
+function createColorFunction(low_hex_color: string, high_hex_color: string) {
     return /* wgsl */ `fn color(pos: vec2f, 
          elevation: f32,
          gradient: vec2f) -> vec3f {
-    const PI = radians(180);
 
-    const bottom_color = ${hexColorToWGSL(bottom_color)};
-    const top_color = ${hexColorToWGSL(top_color)};
-    const cliff = vec3f(0.5, 0.5, 0.5);
-    const up = vec3f(0, 0, 1);
+    const low = ${hexColorToWGSL(low_hex_color)};
+    const high = ${hexColorToWGSL(high_hex_color)};
 
-    const bottom_color_end = ${bottom_color_end};
-    const top_color_start = ${top_color_start};
-
-    const level_end = 0.28*PI;
-    const steep_start = 0.32*PI;
-
-    let normal = normalize(
-        vec3f(-gradient.xy, 1)
-    );
-
-    var ground_cover = bottom_color;
-    
-    if elevation > top_color_start {
-        ground_cover = top_color;
-    } else if elevation > bottom_color_end {
-        ground_cover = mix(
-            bottom_color, top_color, (
-                elevation - bottom_color_end
-            )/(
-                top_color_start - bottom_color_end
-            )
-        );
-    }
-
-    let tilt = acos(dot(normal, up));
-    var result = ground_cover;
-
-    if tilt > steep_start {
-        result = cliff;
-    } else if tilt > level_end {
-        result = mix(
-            ground_cover, cliff,
-            (tilt - level_end)/(
-             steep_start - level_end)
-        );
-    }
-    return result;
+    return mix(low, high, elevation);
 }`
 }
 
 export const examples: Example[] = [
     {
-        name: 'Mountains',
-        grid_size: 4,
-        elevation_shader: /* wgsl */ `fn elevation(pos: vec2f) -> f32 {
-    const warp_1_channel = 0;
-    const warp_2_channel = 1;
-    const warp_1_fbm = FBMParams(5, 0.4, 2);
-    const warp_2_fbm = FBMParams(5, 0.4, 2);
-    const warp_scale = vec3f(0.7);
-    const warp_strength = 0.3;
-
-    const noise_channel = 2;
-
-    let pos_3d = vec3f(pos, 0);
-
-    let warp_1 = simplex_3d_fbm(
-        warp_scale*pos_3d, 
-        warp_1_channel,
-        warp_1_fbm
-    );
-    let warp_2 = simplex_3d_fbm(
-        warp_scale*pos_3d, 
-        warp_2_channel,
-        warp_2_fbm
-    );
-    let warp_dir = unit_vector_3d(
-        warp_1, warp_2
-    );
-
-    return simplex_3d(
-        pos_3d + warp_strength * warp_dir,
-        noise_channel
-    );
-}`,
-        color_shader: terrainColorShader('#15b342', 0.58, '#FFFFFF', 0.62)
-    },
-
-    {
-        name: 'Canyons',
+        name: '2D noise',
         grid_size: 8,
-        elevation_shader: /* wgsl */ `fn elevation(pos: vec2f) -> f32 {
-    const warp_channel = 0;
-    const warp_scale = 1;
-    const warp_fbm = FBMParams(4, 0.5, 2);
-    const warp_strength = 0.1;
+        elevation_shader: /* wgsl */ `/* 
+ * See "Examples" tab for more 
+ * examples. See "Color" tab for color 
+ * calculation code. Click and drag your 
+ * cursor over the display to rotate in 3D.
+ */
+fn elevation(pos: vec2f) -> f32 {
+    // Change seed to re-randomize the pattern
+    const seed = 0;
+    return simplex_value_2d(pos, seed);
 
-    const valley_depth = 0.5;
-    const valley_channel = 1;
+    // Also try other noise functions:
 
-    const hills_scale = 0.2;
-    const hills_channel = 14;
-    const hills_fbm = FBMParams(4, 0.5, 2);
-
-    let valley_warp = perlin_2d_fbm(
-        pos*warp_scale, 
-        warp_channel,
-        warp_fbm
+    // return value_2d(pos, seed);
+    // return perlin_2d(pos, seed);
+    // return simplex_2d(pos, seed);
+    // return worley_2d(pos, seed);
+    // return worley_manhattan_2d(pos, seed);
+    // return worley_chebyshev_2d(pos, seed);
+    // return voronoi_edge_2d(pos, seed);
+}`,
+        color_shader: createColorFunction('#ff2d6c', '#ffcf33')
+    },
+    {
+        name: '3D noise',
+        grid_size: 8,
+        elevation_shader: /* wgsl */ `/* 
+ * Here, "3D" means that the noise 
+ * function is evaluated in 3D space 
+ * with x and y coordinates coming from 2D 
+ * terrain area and the z-coordinate 
+ * is fixed to 0.
+ */
+fn elevation(pos: vec2f) -> f32 {
+    const seed = 0;
+    const z_coordinate = 0;
+    let pos_3d = vec3f(
+        pos, z_coordinate
     );
+    return simplex_value_3d(pos_3d, seed);
 
-    let warp_dir = unit_vector_2d(
-        valley_warp
+    // Also try other 3D noise functions:
+
+    // return value_3d(pos, seed);
+    // return perlin_3d(pos, seed);
+    // return simplex_3d(pos, seed);
+    // return worley_3d(pos, seed);
+    // return worley_manhattan_3d(pos, seed);
+    // return worley_chebyshev_3d(pos, seed);
+    // return voronoi_edge_3d(pos, seed);
+}`,
+        color_shader: createColorFunction('#00C7FC', '#FF6A00')
+    },
+    {
+        name: 'Fractal noise',
+        grid_size: 8,
+        elevation_shader: /* wgsl */ `/* 
+ * Here, multiple octaves of noise 
+ * are added together. This technique 
+ * is called "fractal brownian motion" 
+ * or FBM.
+ */
+fn elevation(pos: vec2f) -> f32 {
+    const seed = 0;
+    
+    const n_octaves = 3;
+    const persistence = 0.5;
+    const lacunarity = 2;
+
+    let params = FBMParams(
+        n_octaves,
+        persistence,
+        lacunarity
     );
-
-    let floor = perlin_2d_fbm(
-        pos*hills_scale, 
-        hills_channel, 
-        hills_fbm
-    );
-
-    return min(
-        valley_depth + 0.3*floor,
-        1.2*floor + smoothstep(0, 0.8, abs(
-            perlin_2d(
-            pos + warp_strength * warp_dir,
-            valley_channel
-            )*2 - 1
-        ))
+    
+    /* 
+     * Just add "_fbm" at the end of any 2D 
+     * or 3D noise function name shown under 
+     * "2D noise" and "3D noise" examples.
+     */
+    return simplex_value_2d_fbm(
+        pos, seed, params
     );
 }`,
-        color_shader: terrainColorShader('#C49A1A', 0.56, '#15b342', 0.6)
+        color_shader: createColorFunction('#ff2d6c', '#FFFFFF')
     },
-
     {
         name: 'Canyons & Mountains',
         grid_size: 32,
         elevation_shader: /* wgsl */ `fn elevation(pos: vec2f) -> f32 {
-    let pos3 = vec3f(pos, 0);
-    let warp = unit_vector_2d(
+    let warp_2d = unit_vector_2d(
         perlin_2d(pos*3, 0)
     )*0.05;
-    let warp3 = vec3f(warp, 0);
-
+    
+    let warp_3d = vec3f(warp_2d, 0);
+    
     var plains = simplex_2d_fbm(
         pos*0.05, 1, FBMParams(3, 0.5, 2)
     );
     var rivers = abs(plains*2 - 1); 
-
+    
     var mountain_area = smoothstep(
         0.6, 1, plains
     );
+    let pos_3d = vec3f(pos, 0);
+
     var mountains = simplex_3d_fbm(
-        (pos3 + warp3)*0.2, 0, FBMParams(3, 0.5, 2)
+        (pos_3d + warp_3d)*0.2, 0, 
+        FBMParams(3, 0.5, 2)
     );
     mountains = 2*smoothstep(0, 1,
         1 - abs(mountains*2 - 1)
@@ -187,14 +153,13 @@ export const examples: Example[] = [
     var canyon_area = smoothstep(
         0.4, 0, plains
     );
-    var canyon_border = perlin_2d_fbm(
-        pos*0.1, 1, FBMParams(1, 0.5, 2)
-    );
+    var canyon_border = perlin_2d(pos*0.1, 1);
+
     canyon_border = smoothstep(
         0, 0.9, canyon_border
     );
     var canyons = perlin_2d(
-        (pos+ warp)*0.7, 0
+        (pos + warp_2d)*0.7, 0
     );
     canyons = min(
         abs(canyons*2 - 1) +
@@ -214,13 +179,13 @@ export const examples: Example[] = [
          gradient: vec2f) -> vec3f {
     const PI = radians(180);
 
-    const bottom_color = vec3f(0, 0, 1);
-    const top_color = vec3f(0.08, 0.70, 0.26);
+    const water = vec3f(0, 0, 1);
+    const grass = vec3f(0.08, 0.70, 0.26);
     const cliff = vec3f(0.5, 0.5, 0.5);
     const up = vec3f(0, 0, 1);
 
-    const bottom_color_end = 0.03;
-    const top_color_start = 0.03;
+    const water_end = 0.03;
+    const grass_start = 0.03;
 
     const level_end = 0.28*PI;
     const steep_start = 0.32*PI;
@@ -229,15 +194,15 @@ export const examples: Example[] = [
         vec3f(-gradient.xy, 1)
     );
 
-    var ground_cover = bottom_color;
+    var ground_cover = water;
     
-    if elevation > top_color_start {
-        ground_cover = top_color;
-    } else if elevation > bottom_color_end {
+    if elevation > grass_start {
+        ground_cover = grass;
+    } else if elevation > water_end {
         ground_cover = mix(
-            bottom_color, top_color,
-            (elevation - bottom_color_end)/(
-             top_color_start - bottom_color_end)
+            water, grass,
+            (elevation - water_end)/
+            (grass_start - water_end)
         );
     }
 
@@ -249,8 +214,8 @@ export const examples: Example[] = [
     } else if tilt > level_end {
         result = mix(
             ground_cover, cliff,
-            (tilt - level_end)/(
-             steep_start - level_end)
+            (tilt - level_end)/
+            (steep_start - level_end)
         );
     }
     return result;

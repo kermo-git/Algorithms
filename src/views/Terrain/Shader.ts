@@ -151,14 +151,14 @@ export function VertexIndexShader(terrain_dims: Vec2): ComputeShader {
 
 function NoiseModule(): ShaderModule[] {
     return [
+        Value2D(),
+        Value3D(),
         Perlin2D(),
         Perlin3D(),
         Simplex2D('Gradient'),
         Simplex2D('Value'),
         Simplex3D('Gradient'),
         Simplex3D('Value'),
-        Value2D(),
-        Value3D(),
         Worley2D('Euclidean'),
         Worley2D('Manhattan'),
         Worley2D('Chebyshev'),
