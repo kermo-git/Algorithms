@@ -42,17 +42,17 @@ export const examples: Example[] = [
 fn elevation(pos: vec2f) -> f32 {
     // Change seed to re-randomize the pattern
     const seed = 0;
-    return simplex_value_2d(pos, seed);
 
-    // Also try other noise functions:
-
-    // return value_2d(pos, seed);
-    // return perlin_2d(pos, seed);
-    // return simplex_2d(pos, seed);
-    // return worley_2d(pos, seed);
-    // return worley_manhattan_2d(pos, seed);
-    // return worley_chebyshev_2d(pos, seed);
-    // return voronoi_edge_2d(pos, seed);
+    // Try different noise functions
+    return 
+    simplex_value_2d(pos, seed);
+    // value_2d(pos, seed);
+    // perlin_2d(pos, seed);
+    // simplex_2d(pos, seed);
+    // worley_2d(pos, seed);
+    // worley_manhattan_2d(pos, seed);
+    // worley_chebyshev_2d(pos, seed);
+    // voronoi_edge_2d(pos, seed);
 }`,
         color_shader: createColorFunction('#ff2d6c', '#ffcf33')
     },
@@ -72,17 +72,17 @@ fn elevation(pos: vec2f) -> f32 {
     let pos_3d = vec3f(
         pos, z_coordinate
     );
-    return simplex_value_3d(pos_3d, seed);
 
-    // Also try other 3D noise functions:
-
-    // return value_3d(pos, seed);
-    // return perlin_3d(pos, seed);
-    // return simplex_3d(pos, seed);
-    // return worley_3d(pos, seed);
-    // return worley_manhattan_3d(pos, seed);
-    // return worley_chebyshev_3d(pos, seed);
-    // return voronoi_edge_3d(pos, seed);
+    // Try different noise functions
+    return 
+    simplex_value_3d(pos_3d, seed);
+    // value_3d(pos_3d, seed);
+    // perlin_3d(pos_3d, seed);
+    // simplex_3d(pos_3d, seed);
+    // worley_3d(pos_3d, seed);
+    // worley_manhattan_3d(pos_3d, seed);
+    // worley_chebyshev_3d(pos_3d, seed);
+    // voronoi_edge_3d(pos_3d, seed);
 }`,
         color_shader: createColorFunction('#00C7FC', '#FF6A00')
     },
