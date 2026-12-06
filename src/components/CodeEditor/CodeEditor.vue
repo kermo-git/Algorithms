@@ -143,10 +143,13 @@ function onBeforeInput(ev: InputEvent) {
     } else if (ev.inputType === 'insertFromPaste') {
         ev.preventDefault()
 
-        const measure_div = document.createElement('div')
-        measure_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
-        const paste_text = measure_div.innerText
-        console.log(paste_text)
+        const temp_div = document.createElement('div')
+        temp_div.style.whiteSpace = 'pre-wrap'
+        temp_div.innerHTML = ev.dataTransfer?.getData('text/html') || ''
+
+        document.body.appendChild(temp_div)
+        const paste_text = temp_div.innerText
+        temp_div.remove()
 
         range.deleteContents()
         const new_range = document.createRange()
