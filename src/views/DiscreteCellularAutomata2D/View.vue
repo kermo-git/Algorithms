@@ -3,7 +3,7 @@ import { onBeforeUnmount, ref, shallowRef } from 'vue'
 
 import { ShaderIssue } from '@/WebGPU/ShaderCode'
 import SidePanelCanvas from '@/components/SidePanelCanvas.vue'
-import CodeEditor from '@/components/CodeEditor.vue'
+import CodeEditor from '@/components/CodeEditor/CodeEditor.vue'
 import Checkbox from '@/components/Checkbox.vue'
 import SimulationButtons from '@/components/SimulationButtons.vue'
 import NumberSingleSelect from '@/components/NumberSingleSelect.vue'
