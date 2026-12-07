@@ -57,6 +57,47 @@ fn elevation(pos: vec2f) -> f32 {
         color_shader: createColorFunction('#ff2d6c', '#ffcf33')
     },
     {
+        name: 'Warped noise',
+        grid_size: 8,
+        elevation_shader: /* wgsl */ `/* 
+ * Here, we use one noise function 
+ * to twist the input coordinates of 
+ * another noise function.
+ */
+fn elevation(pos: vec2f) -> f32 {
+    let warp_pos = pos*0.5;
+    let warp_noise: f32 = simplex_value_2d(
+        warp_pos, 1
+    );
+
+    /*
+     * "unit_vector_2d" function simply takes 
+     * a noise value between 0 and 1 and turns 
+     * it into a 2D unit vector. There's a 3D
+     * version as well that takes two noise 
+     * values and returns a 3D unit vector.
+     *
+     * fn unit_vector_2d(
+     *     noise_value: f32
+     * ) -> vec2f
+     *
+     * fn unit_vector_3d(
+     *     phi_noise: f32, 
+     *     theta_noise: f32
+     * ) -> vec3f
+     */
+    let warp_dir: vec2f = unit_vector_2d(
+        warp_noise
+    );
+    const warp_strength = 0.3;
+    
+    let noise_pos = pos + 
+        warp_strength * warp_dir;
+    return simplex_value_2d(noise_pos, 0);
+}`,
+        color_shader: createColorFunction('#ff2d6c', '#ffcf33')
+    },
+    {
         name: '3D noise',
         grid_size: 8,
         elevation_shader: /* wgsl */ `/* 
